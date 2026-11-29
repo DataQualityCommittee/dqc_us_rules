@@ -1,12 +1,12 @@
-# Process: Public Review Test Creation (v31.csv → .travis.yml)
+# Process: Public Review Test Creation (v31.3.csv → .travis.yml)
 
 ## Overview
 
-This document describes the process used to turn a public-exposure findings export (`v31.csv`) for a new DQC rule into runnable `.travis.yml` test coverage, using a dedicated per-version staging line (`# V{version}`) as the landing zone before the pairs are later redistributed by taxonomy/year during routine matrix maintenance (see [process-travis-matrix-maintenance.md](process-travis-matrix-maintenance.md)).
+This document describes the process used to turn a public-exposure findings export (`v31.3.csv`) for a new DQC rule into runnable `.travis.yml` test coverage, using a dedicated per-version staging line (`# V{version}`) as the landing zone before the pairs are later redistributed by taxonomy/year during routine matrix maintenance (see [process-travis-matrix-maintenance.md](process-travis-matrix-maintenance.md)).
 
 Steps:
 1. Empty and relabel the prior version's staging line (e.g. `# V30` → `# V31`), after its pairs have been redistributed into the correct taxonomy/year lines.
-2. Parse `v31.csv` and resolve each filer's ticker via SEC EDGAR CIK lookup (the export has no ticker column).
+2. Parse `v31.3.csv` and resolve each filer's ticker via SEC EDGAR CIK lookup (the export has no ticker column).
 3. Build `- INFILES` pairs and `$EXPECTED` filenames, and write them into the (now empty) `# V31` line.
 4. Generate one Arelle command per report to produce each `$EXPECTED` `log.xml`-equivalent output file.
 
@@ -14,13 +14,13 @@ Steps:
 
 ## Background: Emptying the Prior Staging Line
 
-Before `v31.csv` existed, `.travis.yml`'s `# V30` line held 6 pairs — one-off entries staged there ahead of a rule's inclusion in the normal per-taxonomy-year lines. As part of this process those 6 pairs were redistributed:
+Before `v31.3.csv` existed, `.travis.yml`'s `# V31` line held 6 pairs — one-off entries staged there ahead of a rule's inclusion in the normal per-taxonomy-year lines. As part of this process those 6 pairs were redistributed:
 
 - Pairs whose `$EXPECTED` filename ended `-US-2026.xml` were appended (in ascending `DQC.US.nnnn.nnnnn` order) to the end of the `# US GAAP 2026` line.
 - Pairs ending `-US-2025.xml` were appended to the end of the **last** `# US GAAP 2025` chunk (the matrix splits `US GAAP 2025` across three `- INFILES` lines by ascending rule-code range; new codes higher than any existing code in all three chunks belong at the tail of the last one).
 - The now-empty `# V30` line was relabeled `# V31` and its `- INFILES` reset to `INFILES='[]' EXFILES=`, ready to receive the next batch of new-rule test pairs.
 
-This relabeled, emptied line is what `v31.csv` populates in the steps below.
+This relabeled, emptied line is what `v31.3.csv` populates in the steps below.
 
 ---
 
@@ -28,10 +28,10 @@ This relabeled, emptied line is what `v31.csv` populates in the steps below.
 
 | File | Location | Description |
 |------|----------|-------------|
-| `v31.csv` | `testcase-tools/` | Public-review/exposure findings export — one row per filing that triggered the new rule |
+| `v31.3.csv` | `testcase-tools/` | Public-review/exposure findings export — one row per filing that triggered the new rule |
 | `.travis.yml` | repo root | CI test matrix — the `# V31` line is the write target |
 
-### v31.csv Column Reference (columns used)
+### v31.3.csv Column Reference (columns used)
 
 | Column | Description |
 |--------|-------------|
@@ -42,7 +42,7 @@ This relabeled, emptied line is what `v31.csv` populates in the steps below.
 | `entity_name` | Company name — informational only, not used in file naming |
 | `document_type` | SEC form type, e.g. `10-K`, `10-Q`, `S-1` — informational; only affects naming if a code+ticker+year collision occurs (none did in this run) |
 
-Unlike `missing-dqc-test.csv` (see [process-missing-dqc-test.md](process-missing-dqc-test.md)), `v31.csv` has **no ticker column** — Step 1 exists specifically to fill that gap.
+Unlike `missing-dqc-test.csv` (see [process-missing-dqc-test.md](process-missing-dqc-test.md)), `v31.3.csv` has **no ticker column** — Step 1 exists specifically to fill that gap.
 
 ---
 
@@ -50,7 +50,7 @@ Unlike `missing-dqc-test.csv` (see [process-missing-dqc-test.md](process-missing
 
 ### What
 
-For each unique `entity_code` (CIK) in `v31.csv`, look up the company's ticker.
+For each unique `entity_code` (CIK) in `v31.3.csv`, look up the company's ticker.
 
 ### How
 
@@ -75,7 +75,7 @@ Use the SEC EDGAR company-search tool (or equivalent `https://data.sec.gov/submi
 
 ### What
 
-For each `v31.csv` row, construct:
+For each `v31.3.csv` row, construct:
 - an INFILES pair: `{"file": entry_url, "xule_run_only": error_code}`
 - an EXFILES entry: `$EXPECTED/{error_code}_{ticker-or-CIK}-US-{year}.xml`, where `{year}` is the last 4 characters of `base_taxonomy`
 
@@ -93,7 +93,7 @@ ticker_map = {
     '1847345': 'ASBP',
 }
 
-with open('v31.csv', encoding='utf-8') as f:
+with open('v31.3.csv', encoding='utf-8') as f:
     rows = list(csv.DictReader(f))
 
 pairs, exfiles = [], []
@@ -105,7 +105,7 @@ for r in rows:
     exfiles.append(f'$EXPECTED/{code}_{ident}-US-{year}.xml')
 ```
 
-Rows are kept in `v31.csv` order (no re-sort needed — all rows shared the same rule code in this run).
+Rows are kept in `v31.3.csv` order (no re-sort needed — all rows shared the same rule code in this run).
 
 ---
 
@@ -186,7 +186,7 @@ print('Duplicates:', dupes if dupes else 'None')
 
 | File | Location | Purpose |
 |------|----------|---------|
-| `v31.csv` | `testcase-tools/` | Source public-review findings export (one row per filing/rule match, no ticker column) |
+| `v31.3.csv` | `testcase-tools/` | Source public-review findings export (one row per filing/rule match, no ticker column) |
 | `run_v31_dqc.bat` | `testcase-tools/` | Arelle validation commands, one per new pair, to (re)generate `$EXPECTED` output |
 | `.travis.yml` | repo root | `# V31` line — CI matrix entry populated by this process |
 
