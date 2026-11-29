@@ -220,6 +220,7 @@ Approved rules listed below will increment with each major release in which they
 | [DQC_US_0256 - BDC Investment Income Tagged with Nonoperating Interest and Dividend Elements](DQC_US_0256/DQC_0256.md) | Public Exposure | 32 |
 | [DQC_US_0257 - BDC Investment Income Totals Tagged with InvestmentIncomeNet](DQC_US_0257/DQC_0257.md) | Public Exposure | 32 |
 | [DQC_US_0258 - BDC Total Expenses Tagged with OperatingExpenses](DQC_US_0258/DQC_0258.md) | Public Exposure | 32 |
+| [DQC_US_0259 - BDC Extensible Enumeration Value Does Not Match the Investment Identifier Key Value PairBDC Extensible Enumeration Value Does Not Match the Investment Identifier Key Value Pair](DQC_US_0259/DQC_0259.md) | Public Exposure | 32 |
 
 
 ## Guidance 
