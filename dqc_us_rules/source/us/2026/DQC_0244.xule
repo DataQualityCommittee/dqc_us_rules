@@ -6,24 +6,25 @@ DQC Rules
 Taxonomy: US GAAP 2026
 **/
 
-
+/**
 rule-name-prefix DQC
 
 ASSERT US.0244.10946 SATISFIED
 
 $rule_id = (rule-name().split('.'))[rule-name().split('.').length];
 
-/** DQCRT RULE **/
+
 if not applicable_form(rule-name())
 	skip
 else
-
+**/
 /** DATA QUALITY REMINDER FROM SEC GUIDANCE - For 606 revenue  look in the disclosure sections of the filing and determine if the elements us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax and RevenueFromContractWithCustomerIncludingAssessedTax have been used with dimensional members in the footnotes. Then look at the Statement items to ensure that the income statement includes either the line items use either us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax or RevenueFromContractWithCustomerIncludingAssessedTax. 
 
 SO check that can use either of the elements interchangeably between the notes and the statement. The error message should link back to the guidance published by the SEC at https://xbrl.fasb.org/impguidance/Rev2_TIG/revenue_2.pdf.  The SEC comment was "Inappropriate use of custom element to tag noninterest income line items within the scope of Topic 606. The appropriate approach is to use either us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax or us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax, as applicable, in conjunction with Product and Service [Axis] and an appropriate custom member.
 
 Inconsistent application of tags between noninterest income line items that are presented on the income statement and those disclosed in the note. For instance, certain banks tagged the in-scope noninterest income line items on the income statement with custom concepts. However, identical items - having the same description and amount - in the note disclosure, were tagged with standard us-gaap:RevenueFromContractWithCustomerExcludingAssessedtax, along with Product and Service [Axis] and custom members. Tagging should be consistent across both presentations."**/
 
+/**
 // Standard revenue elements for Topic 606
 $valid_line_items = set(RevenueFromContractWithCustomerIncludingAssessedTax, RevenueFromContractWithCustomerExcludingAssessedTax);
 
@@ -70,3 +71,5 @@ Rule version: {$ruleVersion}"
 severity error
 rule-focus $RevItem
 effectiveDate $effective_dates[$rule_id]
+
+**/
