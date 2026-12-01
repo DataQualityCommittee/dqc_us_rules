@@ -33,7 +33,8 @@ constant $SIMPLE_ROLL_FORWARDS = list(
 	list(DefinedBenefitPlanFairValueOfPlanAssets, DefinedBenefitPlanFairValueOfPlanAssetsPeriodIncreaseDecrease),
 	list(ProductWarrantyAccrual, ProductWarrantyAccrualPeriodIncreaseDecrease),
 	list(RestructuringReserve, RestructuringReservePeriodIncreaseDecrease),
-	list(CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents, CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect),
+	list(CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents, CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffectContinuingOperations),
+	list(CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations, CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect),
 	list(RealEstateGrossAtCarryingValue, RealEstatePeriodIncreaseDecrease),
 	list(RealEstateAccumulatedDepreciation, RealEstateAccumulatedDepreciationPeriodIncreaseDecrease)
 	)
@@ -80,6 +81,7 @@ Rule version: {$ruleVersion}"
 
 severity error
 rule-focus $closing
+status first-value($rule_status[$rule_id], $status)
 effectiveDate $effective_dates[$rule_id]
 
 
@@ -104,7 +106,7 @@ $expirations = [nonils @concept = ShareBasedCompensationArrangementByShareBasedP
 $other = [nonils @concept = ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsOtherIncreasesDecreasesInPeriod @period = $grants.period]
 
 /** If the combined forfeitures and expirations element is reported use it, otherwise use the separate elements **/
-$totalForfeituresAndExpirations = if $forfeituresAndExpirations != none
+$totalForfeituresAndExpirations = if exists($forfeituresAndExpirations)
 									$forfeituresAndExpirations
 								else
 									first-value($forfeitures, 0) + first-value($expirations, 0)
@@ -135,6 +137,7 @@ Rule version: {$ruleVersion}"
 
 severity error
 rule-focus $closing
+status first-value($rule_status[$rule_id], $status)
 effectiveDate $effective_dates[$rule_id]
 
 
@@ -180,4 +183,5 @@ Rule version: {$ruleVersion}"
 
 severity error
 rule-focus $closing
+status first-value($rule_status[$rule_id], $status)
 effectiveDate $effective_dates[$rule_id]

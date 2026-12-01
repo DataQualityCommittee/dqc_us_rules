@@ -21,7 +21,7 @@ on:
       xule_version:
         description: 'Xule plugin branch/tag'
         required: true
-        default: '30052.1'
+        default: '30055'
         type: string
       edgar_version:
         description: 'EDGAR transform plugin branch/tag (from Arelle/EDGAR repo)'
@@ -523,7 +523,18 @@ jobs:
           VERSION_PREFIX: ${{ inputs.version_prefix }}
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
-          VERSION_TAG="$(echo "$BRANCH_NAME" | sed 's/^v/V/')"
+          if [ "$BRANCH_NAME" = "master" ]; then
+            # master has no "vNN" branch name to derive a tag from — use the
+            # major version from version.xule instead (e.g. '31.0.0' -> 'V31').
+            RULE_VERSION=$(grep -oP "(?<=\\\$ruleVersion = ')[^']+" dqc_us_rules/source/lib/version.xule)
+            if [ -z "$RULE_VERSION" ]; then
+              echo "::error::Could not extract \$ruleVersion from dqc_us_rules/source/lib/version.xule"
+              exit 1
+            fi
+            VERSION_TAG="V${RULE_VERSION%%.*}"
+          else
+            VERSION_TAG="$(echo "$BRANCH_NAME" | sed 's/^v/V/')"
+          fi
           export RESOLVED_VERSION_TAG="$VERSION_TAG"
           export RESOLVED_FILENAME_PREFIX="$VERSION_PREFIX"
 
@@ -943,6 +954,7 @@ jobs:
             --expected-results "${{ steps.testdata.outputs.exfiles }}" \
             --html-file ./report.html \
             --json-file ./report.json \
+            --filing-list ./infiles.json \
             --test-case "${{ matrix.name }}"
         continue-on-error: true
 
@@ -1184,6 +1196,7 @@ jobs:
             --expected-results "${{ steps.testdata.outputs.exfiles }}" \
             --html-file ./report.html \
             --json-file ./report.json \
+            --filing-list ./infiles.json \
             --test-case "${{ matrix.name }}"
         continue-on-error: true
 
@@ -1252,7 +1265,6 @@ jobs:
       actions: write
     outputs:
       combined_artifact_url: ${{ steps.upload.outputs.artifact-url }}
-      report_summary: ${{ steps.summary.outputs.summary }}
     steps:
       - name: Download all discrepancy reports
         continue-on-error: true
@@ -1272,14 +1284,29 @@ jobs:
       - name: Stitch discrepancy HTML reports into one file, sorted by code
         id: stitch
         if: steps.check.outputs.count != '0'
+        env:
+          REPO_BLOB_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}
         run: |
           python3 << 'PYEOF'
           import glob
           import html
+          import json
+          import os
           import re
 
           row_re = re.compile(r'<tr>.*?</tr>', re.S)
           cell_re = re.compile(r'<t[hd][^>]*>(.*?)</t[hd]>', re.S)
+          repo_blob_url = os.environ['REPO_BLOB_URL']
+
+          def filing_link(location):
+              """Link to the test case filing: sec.gov URLs as-is, local (e.g. roll) files on GitHub."""
+              if not location:
+                  return ''
+              if re.match(r'https?://', location):
+                  url = location
+              else:
+                  url = f"{repo_blob_url}/{location[2:] if location.startswith('./') else location}"
+              return f"<br /><a href='{html.escape(url)}'>{html.escape(location)}</a>"
 
           header = None
           rows = []  # (sort_key, row_html)
@@ -1296,13 +1323,22 @@ jobs:
               trs = row_re.findall(content)
               if not trs:
                   continue
+
+              # The JSON rows are written in the same order as the HTML rows and carry the filing URL.
+              try:
+                  with open(fname[:-len('.html')] + '.json', encoding='utf-8') as f:
+                      json_rows = json.load(f)
+              except (OSError, ValueError):
+                  json_rows = []
+
               if header is None:
                   header = trs[0].replace('<tr>', '<tr><th>test case</th>', 1)
-              for tr in trs[1:]:
+              for i, tr in enumerate(trs[1:]):
                   cell_match = cell_re.search(tr)
                   code_html = cell_match.group(1) if cell_match else ''
                   code_text = re.split(r'<br\s*/?>', code_html, maxsplit=1)[0].strip()
-                  tr_with_label = tr.replace('<tr>', f"<tr><td valign='top'>{html.escape(label)}</td>", 1)
+                  url_html = filing_link(json_rows[i].get('test case url', '')) if i < len(json_rows) else ''
+                  tr_with_label = tr.replace('<tr>', f"<tr><td valign='top'>{html.escape(label)}{url_html}</td>", 1)
                   rows.append((code_text, tr_with_label))
 
           rows.sort(key=lambda r: r[0])
@@ -1341,6 +1377,9 @@ jobs:
       - name: Build combined discrepancy text summary
         id: summary
         if: steps.check.outputs.count != '0'
+        env:
+          COMBINED_ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           pip install --quiet tabulate
           python3 << 'PYEOF'
@@ -1375,11 +1414,28 @@ jobs:
           ]
           summary_table = tabulate(tab_report, headers=headers, tablefmt='grid') if tab_report else 'No differences.'
 
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write('summary<<GH_REPORT_SUMMARY_EOF\n')
-              out.write(summary_table + '\n')
-              out.write('GH_REPORT_SUMMARY_EOF\n')
+          # Write the table straight to this job's summary. It is too large to pass to
+          # another job as an output/env var (Linux caps one env var at 128 KiB), and
+          # GitHub caps a step summary at 1 MiB: render the whole table if it fits,
+          # otherwise none of it. The link to the combined HTML report is always written.
+          artifact_url = os.environ.get('COMBINED_ARTIFACT_URL', '')
+          if artifact_url:
+              link = f'[Download combined HTML reports]({artifact_url})'
+          else:
+              link = f"Combined HTML reports: see artifacts on the [workflow run]({os.environ['RUN_URL']})"
 
+          max_bytes = 900_000
+          fits = len(summary_table.encode('utf-8')) <= max_bytes
+
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+              out.write('### Failing Validation Reports\n\n')
+              out.write(f'{link}\n\n')
+              if fits:
+                  out.write('```\n' + summary_table + '\n```\n')
+              else:
+                  out.write(f'{len(rows)} discrepancy rows. Download the report from the link in the summary table.\n')
+
+          print(summary_table)
           print(f'Combined {len(rows)} discrepancy row(s) from {len(glob.glob("./discrepancies/*.json"))} report(s) into a single table, sorted by code.')
           PYEOF
 
@@ -1506,27 +1562,6 @@ jobs:
           COMMIT_MSG="${COMMIT_MSG}"$'\n\n'"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git commit -m "${COMMIT_MSG}"
           git push
-
-      - name: Print combined discrepancy report
-        if: always() && needs.combine-html-reports.outputs.report_summary != ''
-        env:
-          COMBINED_ARTIFACT_URL: ${{ needs.combine-html-reports.outputs.combined_artifact_url }}
-          REPORT_SUMMARY: ${{ needs.combine-html-reports.outputs.report_summary }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          {
-            echo "### Failing Validation Reports"
-            echo ""
-            if [ -n "$COMBINED_ARTIFACT_URL" ]; then
-              echo "[Download combined HTML reports](${COMBINED_ARTIFACT_URL})"
-            else
-              echo "Combined HTML reports: see artifacts on the [workflow run](${RUN_URL})"
-            fi
-            echo ""
-            echo '```'
-            echo "$REPORT_SUMMARY"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write status badge
         if: always()
