@@ -9,6 +9,7 @@ Steps:
 2. Parse `v31.3.csv` and resolve each filer's ticker via SEC EDGAR CIK lookup (the export has no ticker column).
 3. Build `- INFILES` pairs and `$EXPECTED` filenames, and write them into the (now empty) `# V31` line.
 4. Generate one Arelle command per report to produce each `$EXPECTED` `log.xml`-equivalent output file.
+5. Run the commands, confirm each output file contains the assertion code, and drop any that don't.
 
 ---
 
@@ -16,8 +17,8 @@ Steps:
 
 Before `v31.3.csv` existed, `.travis.yml`'s `# V31` line held 6 pairs — one-off entries staged there ahead of a rule's inclusion in the normal per-taxonomy-year lines. As part of this process those 6 pairs were redistributed:
 
-- Pairs whose `$EXPECTED` filename ended `-US-2026.xml` were appended (in ascending `DQC.US.nnnn.nnnnn` order) to the end of the `# US GAAP 2026` line.
-- Pairs ending `-US-2025.xml` were appended to the end of the **last** `# US GAAP 2025` chunk (the matrix splits `US GAAP 2025` across three `- INFILES` lines by ascending rule-code range; new codes higher than any existing code in all three chunks belong at the tail of the last one).
+- Pairs whose `$EXPECTED` filename ended `_US-2026.xml` were appended (in ascending `DQC.US.nnnn.nnnnn` order) to the end of the `# US GAAP 2026` line.
+- Pairs ending `_US-2025.xml` were appended to the end of the **last** `# US GAAP 2025` chunk (the matrix splits `US GAAP 2025` across three `- INFILES` lines by ascending rule-code range; new codes higher than any existing code in all three chunks belong at the tail of the last one).
 - The now-empty `# V30` line was relabeled `# V31` and its `- INFILES` reset to `INFILES='[]' EXFILES=`, ready to receive the next batch of new-rule test pairs.
 
 This relabeled, emptied line is what `v31.3.csv` populates in the steps below.
@@ -40,7 +41,7 @@ This relabeled, emptied line is what `v31.3.csv` populates in the steps below.
 | `base_taxonomy` | Taxonomy used, e.g. `US GAAP 2024` — last 4 characters give the year for the `$EXPECTED` filename |
 | `entity_code` | SEC CIK — used to resolve a ticker (see Step 1) |
 | `entity_name` | Company name — informational only, not used in file naming |
-| `document_type` | SEC form type, e.g. `10-K`, `10-Q`, `S-1` — informational; only affects naming if a code+ticker+year collision occurs (none did in this run) |
+| `document_type` | SEC form type, e.g. `10-K`, `10-Q`, `10-K/A`, `S-1` — included in the `$EXPECTED` filename with spaces and non-alphanumeric characters removed (`10-K` → `10K`, `10-K/A` → `10KA`) |
 
 Unlike `missing-dqc-test.csv` (see [process-missing-dqc-test.md](process-missing-dqc-test.md)), `v31.3.csv` has **no ticker column** — Step 1 exists specifically to fill that gap.
 
@@ -77,7 +78,7 @@ Use the SEC EDGAR company-search tool (or equivalent `https://data.sec.gov/submi
 
 For each `v31.3.csv` row, construct:
 - an INFILES pair: `{"file": entry_url, "xule_run_only": error_code}`
-- an EXFILES entry: `$EXPECTED/{error_code}_{ticker-or-CIK}-US-{year}.xml`, where `{year}` is the last 4 characters of `base_taxonomy`
+- an EXFILES entry: `$EXPECTED/{error_code}_{doctype}_{ticker-or-CIK}_US-{year}.xml`, where `{doctype}` is `document_type` with spaces and non-alphanumeric characters removed, and `{year}` is the last 4 characters of `base_taxonomy` — e.g. `DQC.US.0166.10090_10KA_SDEV_US-2026.xml`
 
 ### How
 
@@ -101,8 +102,9 @@ for r in rows:
     ident = ticker_map[r['entity_code']]
     year  = r['base_taxonomy'].strip()[-4:]
     code  = r['error_code'].strip()
+    dtype = re.sub(r'[^A-Za-z0-9]', '', r['document_type'])   # 10-K/A -> 10KA
     pairs.append({'file': r['entry_url'].strip(), 'xule_run_only': code})
-    exfiles.append(f'$EXPECTED/{code}_{ident}-US-{year}.xml')
+    exfiles.append(f'$EXPECTED/{code}_{dtype}_{ident}_US-{year}.xml')
 ```
 
 Rows are kept in `v31.3.csv` order (no re-sort needed — all rows shared the same rule code in this run).
@@ -182,6 +184,41 @@ print('Duplicates:', dupes if dupes else 'None')
 
 ---
 
+## Step 5: Verify Each Output Contains the Assertion
+
+### What
+
+After running the `.bat`, confirm every generated `.xml` in `tests/output/` contains at least one `<entry code="{assertion code}" ...>` element for the code it was run for (e.g. `<entry code="DQC.US.0256.10980" level="error">`). A file without one means the filing no longer triggers the rule (or the run failed), so it is not a useful test.
+
+For any file that fails the check, remove all three pieces together:
+- the `.xml` from `tests/output/`
+- its INFILES pair and EXFILES entry from the staging line in `.travis.yml`
+- its command line from the `.bat`
+
+### How
+
+```python
+import os, re
+
+OUT = '../../../output/'   # tests/output relative to testcase-tools
+with open('run_v32_dqc.bat', encoding='utf-8') as f:
+    names = re.findall(r'(DQC\.US\.[\d.]+_\S+_US-\d{4}\.xml)', f.read())
+
+bad = []
+for n in names:
+    code = n.split('_')[0]
+    path = OUT + n
+    if not os.path.exists(path) or f'<entry code="{code}"' not in open(path, encoding='utf-8').read():
+        bad.append(n)
+print('Missing assertion:', bad or 'None')
+```
+
+### Result (V32 run: 2026-12-01)
+
+- Files checked: **36** — all contained at least one entry for their assertion code; none removed.
+
+---
+
 ## Key Files Summary
 
 | File | Location | Purpose |
@@ -193,6 +230,8 @@ print('Duplicates:', dupes if dupes else 'None')
 ---
 
 ## Notes
+
+- **Filename convention (from V32 on):** `{assertion code}_{doctype}_{ticker-or-CIK}_US-{year}.xml`, e.g. `DQC.US.0251.10964_10Q_MGNI_US-2025.xml`. Older entries in `.travis.yml` that use `-US-` or omit the document type are left as they are.
 
 - The `# V31` staging line is **active** (not commented), so until `$EXPECTED` files exist at the paths referenced in its EXFILES list, the corresponding Travis job will fail on missing-file comparison. Run `run_v31_dqc.bat` and commit the resulting output to `tests/output/` before relying on CI green for this line.
 - Naming consistency takes priority over ticker availability: if a CIK already appears elsewhere in `.travis.yml` under a `CIK{10-digit}` identifier (because no ticker was known when that entry was created), continue using that form for new entries for the same CIK rather than switching to a newly-resolved ticker — grep `.travis.yml` for the CIK before deciding.
