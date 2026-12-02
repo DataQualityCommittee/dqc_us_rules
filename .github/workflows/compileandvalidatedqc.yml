@@ -3,6 +3,11 @@ name: Compile & Validate DQC Rulesets
 on:
   workflow_dispatch:
     inputs:
+      rule_version:
+        description: 'DQC version to compile (update $ruleVersion in version.xule, e.g. "31.0.6" or "32.0.0RC2"); leave blank or skip compile to use existing value'
+        required: false
+        default: ''
+        type: string
       skip_compilation:
         description: 'Skip compilation and run tests with current ruleset .zip files on this branch'
         required: true
@@ -60,6 +65,12 @@ on:
 
 env:
   XULE_REPO: xbrlus
+  # Ruleset version override applied to version.xule after each checkout that
+  # reads or compiles it. Blank (keep existing value) when skipping compilation,
+  # since no rulesets are rebuilt and nothing is committed in that case. If the
+  # version changes but no source directories need recompiling (e.g.
+  # test_mode=changed with no other .xule changes), version.xule is committed on its own.
+  RULE_VERSION_OVERRIDE: ${{ !inputs.skip_compilation && inputs.rule_version || '' }}
   VENV_PATH: ${{ github.workspace }}/../dqc-venv
 
 jobs:
@@ -73,15 +84,16 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       title: ${{ steps.title.outputs.title }}
+      version_changed: ${{ steps.version.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Extract ruleset version
+      - name: Apply ruleset version
         id: version
-        run: |
-          RULE_VERSION=$(grep -oP "(?<=\\\$ruleVersion = ')[^']+" dqc_us_rules/source/lib/version.xule || true)
-          echo "rule_version=${RULE_VERSION:-unknown}" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/set-rule-version
+        with:
+          version: ${{ env.RULE_VERSION_OVERRIDE }}
 
       # Computed here (rather than in the commit job) because everything it depends
       # on — inputs plus detect-changes/build-test-matrix outputs — is already known
@@ -90,7 +102,7 @@ jobs:
       - name: Compute title
         id: title
         env:
-          RULE_VERSION: ${{ steps.version.outputs.rule_version }}
+          RULE_VERSION: ${{ steps.version.outputs.version }}
           SKIP_COMPILATION: ${{ inputs.skip_compilation }}
           TEST_MODE: ${{ inputs.test_mode }}
           VERSION_PREFIX: ${{ inputs.version_prefix }}
@@ -98,7 +110,8 @@ jobs:
           HAS_TESTS: ${{ needs.build-test-matrix.outputs.has_tests }}
           CHANGED_RULES_JSON: ${{ needs.build-test-matrix.outputs.changed_rules }}
         run: |
-          COMMIT_VERSION="v${RULE_VERSION}"
+          # A leading v/V in the version is allowed; don't double it up.
+          COMMIT_VERSION="v${RULE_VERSION#[vV]}"
 
           if [ "$SKIP_COMPILATION" = "true" ]; then
             # No compilation happened at all — existing .zip files were only tested.
@@ -155,7 +168,8 @@ jobs:
       - name: Print summary
         env:
           USE_PREBUILT: ${{ needs.resolve-env.outputs.use_prebuilt }}
-          RULE_VERSION: ${{ steps.version.outputs.rule_version }}
+          RULE_VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CHANGED: ${{ steps.version.outputs.changed }}
           TITLE: ${{ steps.title.outputs.title }}
         run: |
           if [ "${{ inputs.use_prebuilt_env }}" = "true" ] && [ "$USE_PREBUILT" = "false" ]; then
@@ -172,7 +186,11 @@ jobs:
             echo ""
             echo "| Input | Value |"
             echo "|-------|-------|"
-            echo "| **Ruleset version** | \`${RULE_VERSION}\` |"
+            if [ "$VERSION_CHANGED" = "true" ]; then
+              echo "| **Ruleset version** | \`${RULE_VERSION}\` (updated by input) |"
+            else
+              echo "| **Ruleset version** | \`${RULE_VERSION}\` |"
+            fi
             echo "| **Environment** | \`${ENV_LABEL}\` |"
             echo "| **Skip compilation** | \`${{ inputs.skip_compilation }}\` |"
             echo "| **Arelle version** | \`${{ inputs.arelle_version }}\` |"
@@ -509,9 +527,16 @@ jobs:
     outputs:
       matrix: ${{ steps.discover.outputs.matrix }}
       has_sources: ${{ steps.discover.outputs.has_sources }}
+      not_compiled: ${{ steps.discover.outputs.not_compiled }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+
+      - name: Apply ruleset version
+        id: set_version
+        uses: ./.github/actions/set-rule-version
+        with:
+          version: ${{ env.RULE_VERSION_OVERRIDE }}
 
       - name: Discover compilable sources
         id: discover
@@ -531,6 +556,7 @@ jobs:
               echo "::error::Could not extract \$ruleVersion from dqc_us_rules/source/lib/version.xule"
               exit 1
             fi
+            RULE_VERSION="${RULE_VERSION#[vV]}"
             VERSION_TAG="V${RULE_VERSION%%.*}"
           else
             VERSION_TAG="$(echo "$BRANCH_NAME" | sed 's/^v/V/')"
@@ -557,11 +583,14 @@ jobs:
           taxonomy_filters = [t.strip() for t in taxonomy_input.split(',') if t.strip()]
           year_filters = [y.strip() for y in year_input.split(',') if y.strip()]
           includes = []
+          all_dirs = []
 
           for taxonomy in sorted(os.listdir(source_root)):
               tax_path = os.path.join(source_root, taxonomy)
               if not os.path.isdir(tax_path) or taxonomy == 'lib':
                   continue
+              all_dirs += [f'{taxonomy}/{d}' for d in sorted(os.listdir(tax_path))
+                           if os.path.isdir(os.path.join(tax_path, d))]
               if 'all' not in taxonomy_filters and taxonomy not in taxonomy_filters:
                   continue
               for year_dir in sorted(os.listdir(tax_path)):
@@ -594,6 +623,12 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write(f'matrix={json.dumps(matrix)}\n')
               out.write(f'has_sources={has_sources}\n')
+              # Source directories left out of this run (by taxonomy/year filters or
+              # test_mode=changed); their existing .zip files keep whatever
+              # $ruleVersion they were last compiled with.
+              compiled = {item['label'] for item in includes}
+              not_compiled = [d for d in all_dirs if d not in compiled]
+              out.write(f'not_compiled={", ".join(not_compiled)}\n')
 
           print(f'Sources to compile ({len(includes)}):')
           for item in includes:
@@ -732,6 +767,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Apply ruleset version
+        id: set_version
+        uses: ./.github/actions/set-rule-version
+        with:
+          version: ${{ env.RULE_VERSION_OVERRIDE }}
+
       - name: Compile ruleset
         uses: ./.github/actions/compile-ruleset
         with:
@@ -758,6 +799,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+
+      - name: Apply ruleset version
+        id: set_version
+        uses: ./.github/actions/set-rule-version
+        with:
+          version: ${{ env.RULE_VERSION_OVERRIDE }}
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -1460,7 +1507,7 @@ jobs:
   # ──────────────────────────────────────────────
   commit:
     name: Commit rulesets and report status
-    needs: [summary, detect-changes, build-test-matrix, compile-prebuilt, compile-fresh, validate-prebuilt, validate-fresh, combine-html-reports]
+    needs: [summary, detect-changes, build-test-matrix, build-compile-matrix, compile-prebuilt, compile-fresh, validate-prebuilt, validate-fresh, combine-html-reports]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -1475,29 +1522,51 @@ jobs:
           COMPILE_FRESH: ${{ needs.compile-fresh.result }}
           VALIDATE_PREBUILT: ${{ needs.validate-prebuilt.result }}
           VALIDATE_FRESH: ${{ needs.validate-fresh.result }}
+          COMPILE_MATRIX: ${{ needs.build-compile-matrix.result }}
+          HAS_SOURCES: ${{ needs.build-compile-matrix.outputs.has_sources }}
+          VERSION_CHANGED: ${{ needs.summary.outputs.version_changed }}
         run: |
           SHOULD_COMMIT=false
-          if [ "$SKIP_COMPILATION" = "false" ] \
-            && { [ "$COMPILE_PREBUILT" = "success" ] || [ "$COMPILE_FRESH" = "success" ]; } \
-            && { [ "$VALIDATE_PREBUILT" = "success" ] || [ "$VALIDATE_PREBUILT" = "skipped" ]; } \
+          VERSION_ONLY=false
+          VALIDATION_OK=false
+          if { [ "$VALIDATE_PREBUILT" = "success" ] || [ "$VALIDATE_PREBUILT" = "skipped" ]; } \
             && { [ "$VALIDATE_FRESH" = "success" ] || [ "$VALIDATE_FRESH" = "skipped" ]; }; then
-            SHOULD_COMMIT=true
+            VALIDATION_OK=true
+          fi
+          if [ "$SKIP_COMPILATION" = "false" ] && [ "$VALIDATION_OK" = "true" ]; then
+            if [ "$COMPILE_PREBUILT" = "success" ] || [ "$COMPILE_FRESH" = "success" ]; then
+              SHOULD_COMMIT=true
+            elif [ "$VERSION_CHANGED" = "true" ] && [ "$COMPILE_MATRIX" = "success" ] && [ "$HAS_SOURCES" = "false" ]; then
+              # rule_version changed but no source directories needed recompiling
+              # (e.g. test_mode=changed with no other .xule changes) — commit
+              # version.xule on its own.
+              SHOULD_COMMIT=true
+              VERSION_ONLY=true
+            fi
           fi
           echo "should_commit=$SHOULD_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "version_only=$VERSION_ONLY" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
         if: steps.gate.outputs.should_commit == 'true'
         uses: actions/checkout@v6
 
-      - name: Download all compiled rulesets
+      - name: Apply ruleset version
+        id: set_version
         if: steps.gate.outputs.should_commit == 'true'
+        uses: ./.github/actions/set-rule-version
+        with:
+          version: ${{ env.RULE_VERSION_OVERRIDE }}
+
+      - name: Download all compiled rulesets
+        if: steps.gate.outputs.should_commit == 'true' && steps.gate.outputs.version_only != 'true'
         uses: actions/download-artifact@v7
         with:
           path: ./artifacts
           pattern: '*-ruleset.zip'
 
       - name: Copy rulesets into repo
-        if: steps.gate.outputs.should_commit == 'true'
+        if: steps.gate.outputs.should_commit == 'true' && steps.gate.outputs.version_only != 'true'
         run: |
           echo "Downloaded artifacts:"
           find ./artifacts -name '*.zip' -type f
@@ -1526,21 +1595,31 @@ jobs:
           echo "Extracted ruleset version: $RULE_VERSION"
 
       - name: Update rulesetMap.json ref references
-        if: steps.gate.outputs.should_commit == 'true'
+        if: steps.gate.outputs.should_commit == 'true' && steps.gate.outputs.version_only != 'true'
         env:
           RULE_VERSION: ${{ steps.version.outputs.rule_version }}
+          VERSION_CHANGED: ${{ steps.set_version.outputs.changed }}
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
-          # Only master points the map at a release tag; every other branch
-          # points at itself so the map tracks the branch's own ruleset zips.
+          # On master the map's release ref is only rewritten when this run's
+          # rule_version input changed the version; otherwise master's release
+          # ref is left as-is (it's maintained by a separate step). Every other
+          # branch points at itself so the map tracks the branch's own ruleset zips.
+          MAP_REF=""
           if [ "$BRANCH_NAME" = "master" ]; then
-            MAP_REF="v${RULE_VERSION}"
+            if [ "$VERSION_CHANGED" = "true" ]; then
+              MAP_REF="v${RULE_VERSION#[vV]}"
+            else
+              echo "Ruleset version not changed on master — leaving rulesetMap.json release ref unchanged."
+            fi
           else
             MAP_REF="${BRANCH_NAME}"
           fi
-          sed -i -E "s|/dqc_us_rules/raw/.+/dqc_us_rules/|/dqc_us_rules/raw/${MAP_REF}/dqc_us_rules/|g" rulesetMap.json
+          if [ -n "$MAP_REF" ]; then
+            sed -i -E "s|/dqc_us_rules/raw/.+/dqc_us_rules/|/dqc_us_rules/raw/${MAP_REF}/dqc_us_rules/|g" rulesetMap.json
+            echo "Updated rulesetMap.json ref to: ${MAP_REF}"
+          fi
           sed -i -E "s/-v([0-9]+)-ruleset\.zip/-V\1-ruleset.zip/g" rulesetMap.json
-          echo "Updated rulesetMap.json ref to: ${MAP_REF}"
           cat rulesetMap.json
 
       - name: Commit and push
@@ -1552,13 +1631,44 @@ jobs:
           ARELLE_VERSION: ${{ inputs.arelle_version }}
           XULE_VERSION: ${{ inputs.xule_version }}
           EDGAR_VERSION: ${{ inputs.edgar_version }}
+          VERSION_CHANGED: ${{ steps.set_version.outputs.changed }}
+          PREVIOUS_VERSION: ${{ steps.set_version.outputs.previous }}
+          NEW_VERSION: ${{ steps.set_version.outputs.version }}
+          NOT_COMPILED: ${{ needs.build-compile-matrix.outputs.not_compiled }}
+          VERSION_ONLY: ${{ steps.gate.outputs.version_only }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$VERSION_ONLY" = "true" ]; then
+            # Nothing was recompiled: commit only the updated version.xule. The
+            # title deliberately doesn't match the "... recompile ruleset .zip"
+            # pattern detect-changes uses to find the last compile commit.
+            git add ./dqc_us_rules/source/lib/version.xule
+            git diff --cached --quiet && echo "No changes to commit" && exit 0
+            COMMIT_MSG="Update ruleset version to v${NEW_VERSION#[vV]}"
+            COMMIT_MSG="${COMMIT_MSG}"$'\n\n'"Ruleset version changed: ${PREVIOUS_VERSION} -> ${NEW_VERSION}"
+            COMMIT_MSG="${COMMIT_MSG}"$'\n'"No rulesets were recompiled in this run; all existing ruleset .zip files still carry a previous version."
+            COMMIT_MSG="${COMMIT_MSG}"$'\n\n'"${RUN_URL}"
+            git commit -m "${COMMIT_MSG}"
+            git push
+            exit 0
+          fi
           git add ./dqc_us_rules/*.zip rulesetMap.json
+          # Include version.xule only when the rule_version input changed it.
+          if [ "$VERSION_CHANGED" = "true" ]; then
+            git add ./dqc_us_rules/source/lib/version.xule
+          fi
           git diff --cached --quiet && echo "No changes to commit" && exit 0
           COMMIT_MSG="${TITLE}"
           COMMIT_MSG="${COMMIT_MSG}"$'\n\n'"Python ${PY_VERSION} || Arelle ${ARELLE_VERSION} || XULE ${XULE_VERSION} || EDGAR ${EDGAR_VERSION}"
+          if [ "$VERSION_CHANGED" = "true" ]; then
+            COMMIT_MSG="${COMMIT_MSG}"$'\n\n'"Ruleset version changed: ${PREVIOUS_VERSION} -> ${NEW_VERSION}"
+            if [ -n "$NOT_COMPILED" ]; then
+              # Partial rebuild: only some rulesets carry the new version.
+              COMMIT_MSG="${COMMIT_MSG}"$'\n'"Mixed ruleset versions: these rulesets were not recompiled and still carry a previous version: ${NOT_COMPILED}"
+            fi
+          fi
           COMMIT_MSG="${COMMIT_MSG}"$'\n\n'"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git commit -m "${COMMIT_MSG}"
           git push
