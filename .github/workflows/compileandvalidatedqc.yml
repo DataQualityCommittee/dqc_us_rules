@@ -3,6 +3,11 @@ name: Compile & Validate DQC Rulesets
 on:
   workflow_dispatch:
     inputs:
+      rule_version:
+        description: 'DQC version to compile (update $ruleVersion in version.xule, e.g. "31.0.6" or "32.0.0RC2"); leave blank or skip compile to use existing value'
+        required: false
+        default: ''
+        type: string
       skip_compilation:
         description: 'Skip compilation and run tests with current ruleset .zip files on this branch'
         required: true
@@ -37,11 +42,6 @@ on:
         description: 'Year(s) to compile ("all" or a comma-separated list like "2025,2026")'
         required: true
         default: 'all'
-        type: string
-      rule_version:
-        description: 'Ruleset version written as-is to $ruleVersion in source/lib/version.xule (e.g. "31.0.1" or "v31.0.1"); leave blank to keep the existing value. Ignored when skipping compilation'
-        required: false
-        default: ''
         type: string
       version_prefix:
         description: 'Optional zip filename prefix (e.g. "test" for test-dqc-us-2025-v30-ruleset.zip)'
