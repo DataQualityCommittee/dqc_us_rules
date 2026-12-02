@@ -66,7 +66,7 @@ $rule_id = (rule-name().split('.'))[rule-name().split('.').length];
 
 $equityItems = (filter $EQUITY_ITEMS returns $item.name).to-set - set(StockholdersEquity, StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest, MinorityInterest);
 
-$badFact = {covered @concept in $equityItems  @srt:ConsolidationItemsAxis not in list(srt:ReportableLegalEntitiesMember, srt:ConsolidationEliminationsMember)}
+$badFact = {covered @concept in $equityItems  @srt:ConsolidationItemsAxis not in list(srt:ReportableLegalEntitiesMember, srt:ConsolidationEliminationsMember, CorporateNonSegmentMember, MaterialReconcilingItemsMember, qname($EXTENSION_NS, 'OperatingSegmentsAndCorporateNonSegmentMember')) @StatementBusinessSegmentsAxis = none}
 
 exists($badFact)
 
