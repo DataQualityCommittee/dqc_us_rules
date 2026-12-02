@@ -1,0 +1,66 @@
+name: Set ruleset version
+description: >-
+  Writes the given version into the $ruleVersion constant in
+  dqc_us_rules/source/lib/version.xule. When the version is blank the file is
+  left untouched and its pre-existing value is used.
+
+inputs:
+  version:
+    description: Ruleset version to write as-is (e.g. 31.0.1 or v31.0.1). Leave blank to keep the existing value.
+    required: false
+    default: ''
+
+outputs:
+  version:
+    description: The effective ruleset version after this step
+    value: ${{ steps.apply.outputs.version }}
+  changed:
+    description: '"true" if version.xule was modified, otherwise "false"'
+    value: ${{ steps.apply.outputs.changed }}
+  previous:
+    description: The ruleset version that was in version.xule before this step
+    value: ${{ steps.apply.outputs.previous }}
+
+runs:
+  using: composite
+  steps:
+    - name: Apply ruleset version
+      id: apply
+      shell: bash
+      env:
+        NEW_VERSION: ${{ inputs.version }}
+        VERSION_FILE: dqc_us_rules/source/lib/version.xule
+      run: |
+        # Trim surrounding whitespace; a leading "v" (e.g. "v31.0.1") is kept as entered.
+        NEW_VERSION="$(printf '%s' "$NEW_VERSION" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+
+        CURRENT_VERSION=$(grep -oP "(?<=\\\$ruleVersion = ')[^']+" "$VERSION_FILE" || true)
+        if [ -z "$CURRENT_VERSION" ]; then
+          echo "::error::Could not extract \$ruleVersion from $VERSION_FILE"
+          exit 1
+        fi
+        echo "previous=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
+
+        if [ -z "$NEW_VERSION" ] || [ "$NEW_VERSION" = "$CURRENT_VERSION" ]; then
+          echo "Using existing ruleset version: $CURRENT_VERSION"
+          echo "version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        if ! [[ "$NEW_VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+          echo "::error::Invalid ruleset version '$NEW_VERSION' (allowed: letters, digits, '.', '_', '-')"
+          exit 1
+        fi
+
+        sed -i -E "s/^(constant \\\$ruleVersion = ')[^']*(')/\1${NEW_VERSION}\2/" "$VERSION_FILE"
+
+        APPLIED=$(grep -oP "(?<=\\\$ruleVersion = ')[^']+" "$VERSION_FILE" || true)
+        if [ "$APPLIED" != "$NEW_VERSION" ]; then
+          echo "::error::Failed to write ruleset version '$NEW_VERSION' to $VERSION_FILE"
+          exit 1
+        fi
+
+        echo "Ruleset version changed: $CURRENT_VERSION -> $NEW_VERSION"
+        echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+        echo "changed=true" >> "$GITHUB_OUTPUT"
