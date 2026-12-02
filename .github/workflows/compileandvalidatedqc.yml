@@ -1599,12 +1599,15 @@ jobs:
           steps.gate.outputs.should_commit == 'true'
           && steps.gate.outputs.version_only != 'true'
           && github.ref_name == 'master'
+          && inputs.version_prefix == ''
         env:
           RULE_VERSION: ${{ steps.version.outputs.rule_version }}
         run: |
-          # Every compile on master points each rulesetMap.json entry at the
-          # release matching $ruleVersion in version.xule (e.g. raw/v31.0.6/).
-          # Other branches never modify rulesetMap.json.
+          # Every production compile on master points each rulesetMap.json entry
+          # at the release matching $ruleVersion in version.xule (e.g. raw/v31.0.6/).
+          # Skipped when version_prefix is set: prefixed zips are alternate test
+          # builds, not the production rulesets the map references. Other
+          # branches never modify rulesetMap.json.
           MAP_REF="v${RULE_VERSION#[vV]}"
           sed -i -E "s|/dqc_us_rules/raw/[^/]+/dqc_us_rules/|/dqc_us_rules/raw/${MAP_REF}/dqc_us_rules/|g" rulesetMap.json
           sed -i -E "s/-v([0-9]+)-ruleset\.zip/-V\1-ruleset.zip/g" rulesetMap.json
