@@ -51,7 +51,10 @@ for $cube in $all_cubes
                         // I dont need to to do a dimension count has alignment takes care of it by minusing 1 using the fact that the dimension with none should exist if there are multiple members.
                         if (not exists({@concept = $PrimaryConcept.concept @$dim = none})) 
                             if (not exists({@concept = $PrimaryConcept.concept @$dim != $PrimaryConcept.dimension($dim)}))
-                                    true
+                                    if $PrimaryConcept.concept.name in set(ConcentrationRiskPercentage1)
+                                        false
+                                    else
+                                        true
                             else
                                 false
                         else
