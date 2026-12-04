@@ -324,9 +324,6 @@ constant $NI_CONCEPTS = sum(set(for $calcNetwork in $NI_CONCEPT_NETWORKS.sort
 $calcNetwork.concept-names
 ))
 
-/* DQC_0158 */
-constant $REL_PTY_STATUS_ENUM = navigate 'http://fasb.org/us-gaap/arcrole/identification' descendants from RelatedAndNonrelatedPartyStatusAxis taxonomy $EXT_ENUM_LINKS returns set (target-name)
-
 /* DQC_0171 */
 constant $ASU201613_TRANSITION_ELEMENTS = navigate parent-child descendants from Asu201613TransitionAbstract taxonomy $US-GAAP returns set (target-name)
 
