@@ -425,7 +425,8 @@ CONSTANT $ALLOWED_GEB_MEMBERS = navigate domain-member descendants from $APPROVE
 CONSTANT $ALLOWED_GEB_ITEMS = (filter $ALLOWED_GEB_MEMBERS returns $item.name.local-name)
 
 CONSTANT $ALLOWED_GEO_MEMBERS = navigate domain-member descendants from $APPROVED_KEYS["GEO"]["domain-member"] taxonomy $US-GAAP returns set (target) + navigate domain-member descendants from $APPROVED_KEYS["GEO"]["domain-member"] taxonomy $COUNTRY returns set (target) + navigate parent-child descendants from stpr:ActiveStateProvinceCodeDomain taxonomy $STATE_PROVINCE returns set (target)
-CONSTANT $ALLOWED_GEO_ITEMS = (filter $ALLOWED_GEO_MEMBERS returns $item.name.string.split(':').join('_'))
+/** GEO values use prefix_local-name (e.g. country_CA, stpr_CA). Country is the default prefix, so country members are also allowed without a prefix (e.g. CA). **/
+CONSTANT $ALLOWED_GEO_ITEMS = (filter $ALLOWED_GEO_MEMBERS returns $item.name.string.split(':').join('_')) + (filter $ALLOWED_GEO_MEMBERS where $item.name.namespace-uri == country:AllCountriesDomain.namespace-uri returns $item.name.local-name)
 
 CONSTANT $ALLOWED_IND_MEMBERS = navigate domain-member descendants from $APPROVED_KEYS["IND"]["domain-member"] taxonomy $US-GAAP returns set (target)
 CONSTANT $ALLOWED_IND_EXT_MEMBERS = navigate domain-member descendants from $APPROVED_KEYS["IND"]["domain-member"]  returns set (target)
