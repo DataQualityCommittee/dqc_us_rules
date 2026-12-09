@@ -3,7 +3,7 @@ DQC Rules
  (c) Copyright 2017 - 2026, XBRL US Inc. All rights reserved.
  See https://xbrl.us/dqc-license for license information.
  See https://xbrl.us/dqc-patent for patent infringement notice.
-Taxonomy: US GAAP 2026
+Taxonomy: US GAAP 2023
 **/
 
 
@@ -60,8 +60,14 @@ for $rollForward in $SIMPLE_ROLL_FORWARDS
 	if $opening == none or $closing == none
 		skip
 	else
+		$minDecimals = min(list(for $x in list($opening, $change, $closing)
+									if $x == none
+										skip
+									else
+										$x.decimals));
+
 		$expectedClosing = $opening + $change;
-		tolerance_for_decimals($closing, $expectedClosing, 2)
+		tolerance_for_decimals_comp($closing, $expectedClosing, $minDecimals, 2)
 
 message
 "The roll forward of {$balanceConcept} does not calculate. The opening balance of {$balanceConcept} plus the change in the period reported using {$changeConcept} should equal the closing balance of {$balanceConcept}.
@@ -70,6 +76,8 @@ Opening balance ({$opening.period}) : {$opening}
 Change in period ({$change.period}) : {$change}
 Expected closing balance : {$expectedClosing}
 Reported closing balance ({$closing.period}) : {$closing}
+
+Values are compared assuming all values have a decimal value of {$minDecimals} to account for rounding and precision differences across the filing.
 
 Please check that the values of the opening balance, closing balance and change in the period are correct, that they have been reported with the correct sign, and that the facts are reported with the same dimensions.
 
@@ -81,7 +89,6 @@ Rule version: {$ruleVersion}"
 
 severity error
 rule-focus $closing
-status first-value($rule_status[$rule_id], $status)
 effectiveDate $effective_dates[$rule_id]
 
 
@@ -114,8 +121,14 @@ $totalForfeituresAndExpirations = if exists($forfeituresAndExpirations)
 if $opening == none or $closing == none
 	skip
 else
+
+	$minDecimals = min(list(for $x in list($opening, $grants, $exercises, $forfeituresAndExpirations, $forfeitures, $expirations, $other, $closing)
+								if $x == none 
+									skip
+								else
+									$x.decimals));
 	$expectedClosing = $opening + $grants - first-value($exercises, 0) - $totalForfeituresAndExpirations + first-value($other, 0);
-	tolerance_for_decimals($closing, $expectedClosing, 2)
+	tolerance_for_decimals_comp($closing, $expectedClosing, $minDecimals, 2)
 
 message
 "The share option roll forward does not calculate. The number of options outstanding at the start of the period plus options granted, less options exercised, less options forfeited and expired, plus other increases (decreases) should equal the number of options outstanding at the end of the period.
@@ -130,6 +143,10 @@ Reported options outstanding at {$closing.period} : {$closing}
 
 The rule uses the following elements: ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsOutstandingNumber, ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsGrantsInPeriodGross, StockIssuedDuringPeriodSharesStockOptionsExercised, ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsForfeituresAndExpirationsInPeriod (or ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsForfeituresInPeriod and ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsExpirationsInPeriod) and ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsOtherIncreasesDecreasesInPeriod.  Please check that the values are correct, are reported with the correct sign, and that the facts are reported with the same dimensions.
 
+Values are compared assuming all values have a decimal value of {$minDecimals} to account for rounding and precision differences across the filing.
+
+Differences may occur because of extension elements being used in the roll forward, check that the extension element is not represented in the taxonomy as a standard element. In many cases the wording may be slightly different but the underlying principle is the same. If a valid extension is required use the concept ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsOtherIncreasesDecreasesInPeriod if possible.
+
 Dimensions : {$grants.dimensions.join(', ','=')}
 
 Rule Element Id:{$rule_id}
@@ -137,7 +154,6 @@ Rule version: {$ruleVersion}"
 
 severity error
 rule-focus $closing
-status first-value($rule_status[$rule_id], $status)
 effectiveDate $effective_dates[$rule_id]
 
 
@@ -157,12 +173,19 @@ $closing = [nonils @concept = ShareBasedCompensationArrangementByShareBasedPayme
 
 $vested = [nonils @concept = ShareBasedCompensationArrangementByShareBasedPaymentAwardEquityInstrumentsOtherThanOptionsVestedInPeriod @period = $grants.period]
 $forfeited = [nonils @concept = ShareBasedCompensationArrangementByShareBasedPaymentAwardEquityInstrumentsOtherThanOptionsForfeitedInPeriod @period = $grants.period]
+$otherIncreasesDecreases = [nonils @concept.local-name = "ShareBasedCompensationArrangementByShareBasedPaymentAwardEquityInstrumentsOtherThanOptionsOtherIncreasesDecreasesInPeriod" @period = $grants.period]
 
 if $opening == none or $closing == none
 	skip
 else
-	$expectedClosing = $opening + $grants - first-value($vested, 0) - first-value($forfeited, 0);
-	tolerance_for_decimals($closing, $expectedClosing, 2)
+	$minDecimals = min(list(for $x in list($opening, $grants, $vested, $forfeited, $closing, $otherIncreasesDecreases)
+								if $x == none 
+									skip
+								else
+									$x.decimals));
+
+	$expectedClosing = $opening + $grants - first-value($vested, 0) - first-value($forfeited, 0) + first-value($otherIncreasesDecreases, 0);
+	tolerance_for_decimals_comp($closing, $expectedClosing, $minDecimals, 2)
 
 message
 "The roll forward of nonvested equity instruments other than options does not calculate. The number of nonvested instruments at the start of the period plus instruments granted, less instruments vested, less instruments forfeited should equal the number of nonvested instruments at the end of the period.
@@ -171,10 +194,13 @@ Nonvested at {$opening.period} : {$opening}
 Granted ({$grants.period}) : {$grants}
 Vested : {first-value($vested, 0)}
 Forfeited : {first-value($forfeited, 0)}
+Other increases/decreases : {first-value($otherIncreasesDecreases, 0)}
 Expected nonvested : {$expectedClosing}
 Reported nonvested at {$closing.period} : {$closing}
 
 Please check that the values are correct, are reported with the correct sign, and that the facts are reported with the same dimensions. If the roll forward includes other movements such as performance adjustments, this rule may not be applicable.
+
+Differences may occur because of extension elements being used in the roll forward, check that the extension element is not represented in the taxonomy as a standard element. In many cases the wording may be slightly different but the underlying principle is the same. If there is an additional item in the rollforward that is not included in the taxonomy use the extension element ShareBasedCompensationArrangementByShareBasedPaymentAwardEquityInstrumentsOtherThanOptionsOtherIncreasesDecreasesInPeriod if possible.
 
 Dimensions : {$grants.dimensions.join(', ','=')}
 
@@ -183,5 +209,4 @@ Rule version: {$ruleVersion}"
 
 severity error
 rule-focus $closing
-status first-value($rule_status[$rule_id], $status)
 effectiveDate $effective_dates[$rule_id]
