@@ -27,7 +27,7 @@ $domesticLineItems = set(for $x in $DomesticFacts
                     $x.concept.name)
 
 for $lineItem in $domesticLineItems
-    $factsForLineItem = list({@concept.name = $lineItem @IncomeTaxAuthorityAxis != $enumerationItem})
+    $factsForLineItem = list({@concept = $lineItem @IncomeTaxAuthorityAxis != $enumerationItem})
     if $factsForLineItem.length == 0
         true
     else
