@@ -50,7 +50,7 @@ else
 
     $Get_Domain_Members_LocalNames = filter $Get_Domain_Members returns $item.local-name
 
-    $BDC_Ext_enum_LocalNames = if $BDC_Ext_enum.length > 0  ((filter $BDC_Ext_enum returns $item.local-name) + $BDC_IND) else $BDC_IND
+    $BDC_Ext_enum_LocalNames = if $BDC_Ext_enum.length > 0  ((filter $BDC_Ext_enum returns $item.local-name).to-set + $BDC_IND) else $BDC_IND
 
     $intersectingDebt = $BDC_Ext_enum_LocalNames.intersect($Get_Domain_Members_LocalNames)
 
@@ -115,7 +115,7 @@ else
 
     $Get_Domain_Members_LocalNames = filter $Get_Domain_Members returns $item.local-name
 
-    $BDC_Ext_enum_LocalNames = if $BDC_Ext_enum.length > 0  ((filter $BDC_Ext_enum returns $item.local-name) + $BDC_IND) else $BDC_IND
+    $BDC_Ext_enum_LocalNames = if $BDC_Ext_enum.length > 0  ((filter $BDC_Ext_enum returns $item.local-name).to-set + $BDC_IND) else $BDC_IND
 
     $intersectingDebt = $BDC_Ext_enum_LocalNames.intersect($Get_Domain_Members_LocalNames)
 
