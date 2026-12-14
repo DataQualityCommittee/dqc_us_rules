@@ -47,9 +47,10 @@ else
 	if $kvpValue == none
 		skip
 	else
-		/** Filtering over the fact iterates the qnames in its value. $fact.local-name would return the local name of the concept, not the value. **/
-		$enumValueNames = (filter $fact returns $item.local-name).to-set;
-		$kvpValue not in $enumValueNames
+		/** 2027 enumerations are single-valued (enumerationItemType): the value is one qname; $fact.local-name would return the concept's name. **/
+		$enumValueName = $fact.plain-string.split(':').last;
+		$kvpValue != $enumValueName
+ 
 
 message
 "The fact with concept name {$fact.concept.name} and a value of {$fact} is an extensible enumeration and has no corresponding Key Value Pair (KVP) in the InvestmentIdentifierAxis.  The value of the extensible enumeration fact should be a value specified in the KVP.
