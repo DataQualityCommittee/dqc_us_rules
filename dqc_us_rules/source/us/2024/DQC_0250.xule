@@ -64,9 +64,8 @@ $allMembers = (filter $memberDimClass returns $item[1]).to-set;
 
 for $member in $allMembers
     $usages = filter $memberDimClass where $item[1] == $member;
-    $usageDims = (filter $usages returns $item[2]).to-set;
-    /** Allowed exception: classes of stock (e.g. CommonStockMember, PreferredStockMember) can be used on both the StatementClassOfStockAxis and the StatementEquityComponentsAxis. **/
-    $checkedUsages = if $member in $STOCK_CLASS_MEMBERS and $usageDims.contains(StatementClassOfStockAxis)
+    /** Allowed exception: classes of stock (e.g. CommonStockMember, PreferredStockMember) can be used on the StatementEquityComponentsAxis without conflicting with the class of any other dimension they are used on (e.g. FinancialInstrumentAxis or StatementClassOfStockAxis). **/
+    $checkedUsages = if $member in $STOCK_CLASS_MEMBERS
                         filter $usages where $item[2] != StatementEquityComponentsAxis
                      else
                         $usages;
