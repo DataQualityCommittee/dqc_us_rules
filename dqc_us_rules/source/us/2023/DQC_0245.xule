@@ -27,7 +27,10 @@ Additionally, staff noted that certain issuers tagged receivables from affiliate
 for $presNetwork in $STATEMENT_PRES_NETWORKS.sort
         $presConceptItems = $presNetwork.concept-names;
         if $presConceptItems.contains(srt:ConsolidatedEntitiesAxis)
-            true
+            if $presConceptItems.contains(VariableInterestEntityPrimaryBeneficiaryMember) or $presConceptItems.contains(VariableInterestEntityNotPrimaryBeneficiaryMember) or $presConceptItems.contains(ConsolidatedEntityExcludingVieMember) or $presConceptItems.contains(srt:ConsolidatedEntityExcludingVariableInterestEntitiesVIEMember)
+                skip
+            else 
+                true
         else
             skip
 
